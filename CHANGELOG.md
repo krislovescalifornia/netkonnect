@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.0 — 2026-11-29
+
+- Add an Apple Silicon Mac app with a menu bar companion, measured network traffic, and local SQLite history. Distribute the ad-hoc signed app in a drag-to-Applications disk image.
+- Update loaded and empty watercolor delivery vehicles and aircraft, their scale, and crane delivery animation across both platforms.
+
 ## 1.18.0 — 2026-10-12
 
 - Add ten original imagegen watercolor cranes, from timber derricks and compact mobile cranes to colorful tower, gantry and heavy-lift equipment. Choose stable, varied equipment across work yards and keep animated cables attached to each design's hoist.

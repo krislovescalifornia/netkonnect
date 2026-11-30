@@ -38,9 +38,8 @@ export function illustratedVehicle(spec,appearance) {
     return `<image data-art-source="artwork/fleet/${id}.png" href="artwork/fleet/traffic/${id}-${variant}.png" x="${-width/2}" y="${11-displayHeight}" width="${width}" height="${displayHeight}"/>`;
   };
   const loaded=texture(spec.id,art);
-  // Aircraft freight travels in the hold. Reuse the authored clean fuselage
-  // instead of the older external sling-load illustration in either state.
-  if(['helicopter','tiltrotor'].includes(spec.id))return {body:texture(spec.id+'-empty',art.empty),cargo:''};
+  // The painted loaded frame includes its own sling, straps and freight.
+  // Preserve the registered empty frame underneath for the delivery transition.
   return art.empty?{body:texture(spec.id+'-empty',art.empty),cargo:loaded}:{body:loaded,cargo:''};
 }
 export function illustratedCity(stage) {
@@ -65,7 +64,7 @@ export function craneHoistGeometry(height) {
 
 export function illustratedConstructionVehicle(id,appearance=0) {
   const art=CONSTRUCTION_ART[id],variant=Math.abs(Math.floor(appearance))%art.frames.length;
-  return `<g class="illustrated-site-machine" data-machine="${id}" data-paint="${variant}">${activitySprite('construction',id,art,variant,id==='excavator'?43:52,0,30)}</g>`;
+  return `<g class="illustrated-site-machine" data-machine="${id}" data-paint="${variant}">${activitySprite('construction',id,art,variant,id==='excavator'?62:68,0,44)}</g>`;
 }
 
 export function illustratedDetail(id,width,baseline=0,maxHeight=Infinity,frame=0) {

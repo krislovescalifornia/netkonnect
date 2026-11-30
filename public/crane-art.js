@@ -15,6 +15,13 @@ export const CRANE_ART=[
 ];
 export const CRANE_ASSETS=['crane-art.js',...CRANE_ART.map(art=>art.file||`artwork/cranes/${art.id}.png`)];
 
+// Stable physical envelopes, calibrated to the ~22-unit workers and 68-unit
+// mixer trucks. Mobile equipment keeps a human-sized cab at every city level;
+// only tower/heavy-lift booms reach the upper floors. maxHeight is a layout cap.
+export const CRANE_HEIGHTS={'timber-derrick':60,'sage-jib':64,'teal-spider':65,
+  'coral-truck':80,'cobalt-mobile':86,'orange-crawler':96,'ivory-tower':148,
+  'purple-luffing':150,'mint-gantry':90,'red-heavy-lift':154,'ochre-tower':154};
+
 export function craneForSite(stage,index=0,key='catalog') {
   // A fixed per-city permutation gives neighbors different equipment and keeps
   // selections steady through polling, sorting, resizing and measured growth.
@@ -24,7 +31,7 @@ export function craneForSite(stage,index=0,key='catalog') {
 }
 
 export function craneArtwork(art,maxHeight,baseline=190) {
-  const [sw,sh]=art.size,h=maxHeight*art.height,w=h*sw/sh;
+  const [sw,sh]=art.size,h=Math.min(maxHeight,CRANE_HEIGHTS[art.id]),w=h*sw/sh;
   const x=(art.contact[0]-.5)*w,y=baseline-h+art.contact[1]*h;
   return {id:art.id,image:`<image class="living-crane-pixels" data-crane-design="${art.id}" href="${art.file||`artwork/cranes/${art.id}.png`}" x="${-w/2}" y="${baseline-h}" width="${w}" height="${h}"/>`,
     rig:{x,y,rest:Math.min(h*.43,baseline-y-12),lift:h*.05,loadHeight:12}};

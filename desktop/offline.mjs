@@ -1,3 +1,4 @@
+import { isCompanionPipe } from './pipe.mjs';
 import net from 'node:net';
 import dgram from 'node:dgram';
 import dns from 'node:dns';
@@ -18,12 +19,12 @@ export function installNodeOfflineGuard() {
     // Node normalizes pipe arguments internally. Permit only our local pipe family.
     const value = Array.isArray(args[0]) ? args[0][0] : args[0];
     const path = typeof value === 'string' ? value : value?.path;
-    if (!path || !/^\\\\\.\\pipe\\netkonnect-[a-f0-9-]+$/i.test(path)) return denied();
+    if (!isCompanionPipe(path)) return denied();
     return original.apply(this, args);
   };
   net.Server.prototype.listen = new Proxy(net.Server.prototype.listen, { apply(fn, self, args) {
     const path = typeof args[0] === 'string' ? args[0] : args[0]?.path;
-    if (!path || !/^\\\\\.\\pipe\\netkonnect-[a-f0-9-]+$/i.test(path)) return denied();
+    if (!isCompanionPipe(path)) return denied();
     return Reflect.apply(fn, self, args);
   } });
   for (const module of [http, https]) { module.request = denied; module.get = denied; }

@@ -5,6 +5,14 @@ import {createHash} from 'node:crypto';
 import {CRANE_ART,CRANE_ASSETS,craneForSite,craneArtwork} from '../public/crane-art.js';
 import {requiredAssets} from '../desktop/bundle.mjs';
 
+test('mobile crane envelopes stay human-scaled regardless of city height budget',()=>{
+  for(const id of ['teal-spider','coral-truck','cobalt-mobile','orange-crawler']){
+    const art=CRANE_ART.find(a=>a.id===id);
+    assert.equal(craneArtwork(art,110).image,craneArtwork(art,178).image,'City growth cannot inflate the same machine');
+    assert.ok(Number(craneArtwork(art,178).image.match(/ height="([^"]+)"/)[1])<=96);
+  }
+});
+
 test('ten additional original transparent cranes ship offline with registered hoists',async()=>{
   assert.equal(CRANE_ART.length,11);
   const hashes=new Set();

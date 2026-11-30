@@ -29,6 +29,7 @@ test('loaded and empty side-profile trucks share scale and isolate their source 
 
 test('all illustrated tiers retain their identity, paint variation and delivery layer',()=>{
   for(const id of Object.keys(TRUCK_ART)){
+    assert.ok(TRUCK_ART[id].empty,'Every delivery tier has visible freight and an empty return state');
     assert.equal(new Set([0,1,2].map(seed=>vehicle(id,false,seed))).size,3);
     for(const incoming of [true,false]){
       const svg=vehicle(id,incoming,2);

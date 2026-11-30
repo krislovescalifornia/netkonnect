@@ -68,6 +68,7 @@ export async function refreshSetupStatus(force = false) {
 }
 export function setupPanel() {
   if (!window.netKonnect) return '';
+  if (settings?.platform === 'darwin') return '';
   const complete = settings?.complete && !setupError;
   const installNeeded = settings && !settings.startupAvailable;
   const checks = setupProgress?.checks?.length ? setupProgress.checks : settings?.checks || [];
@@ -86,6 +87,7 @@ export async function companionPreferences() {
   if (!window.netKonnect) return '';
   await refreshSetupStatus(true);
   if (!settings) return setupPanel();
+  if (settings.platform === 'darwin') return `<div class="local-journal"><strong>Mac network collection</strong><p>The menu bar companion measures traffic by app and destination while you are signed in. Quit it from the menu bar to stop collection.</p><code>${esc(settings.database)}</code></div>`;
   return `${setupPanel()}<details class="collection-controls"><summary>Background collection controls</summary><div class="companion-note">${illustratedSpot('quiet-companion','companion-art',64)}<div><strong>Your quiet little companion.</strong><p>Close this window whenever you like. The tray companion keeps a local field journal until you quit it or sign out.</p></div></div>
     <div class="preference-row"><div><strong>Start companion when I sign in</strong><p>${settings.startupAvailable?'Collect while the observatory is closed. Turning this off also removes detailed startup capture, with Windows approval if needed.':'Available in the installed app. Development runs never change startup.'}</p></div><button class="switch ${settings.startup?'on':''}" data-companion-action="startup" role="switch" aria-label="Start companion at sign-in" aria-checked="${settings.startup}" ${!settings.startupAvailable||changing?'disabled':''}><span></span></button></div>
     <div class="preference-row"><div><strong>Detailed capture at sign-in</strong><p>Save measured bytes by app and destination all week. Also starts the companion at sign-in. Windows asks for Administrator permission to manage its capture task. ${!settings.detailedAvailable?'Install the app to enable this.':''}</p></div><button class="switch ${settings.detailedStartup?'on':''}" data-companion-action="capture" role="switch" aria-label="Detailed capture at sign-in" aria-checked="${settings.detailedStartup}" ${!settings.detailedAvailable||changing?'disabled':''}><span></span></button></div>

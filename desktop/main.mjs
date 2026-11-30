@@ -1,6 +1,6 @@
 import { app, BrowserWindow, Menu, Tray, nativeImage, protocol, session, ipcMain, dialog } from 'electron';
 import { fileURLToPath } from 'node:url';
-import { join, resolve, extname } from 'node:path';
+import { join, resolve, extname, sep } from 'node:path';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { spawn, execFile } from 'node:child_process';
 import { APP_ORIGIN, isLocalAsset, configureOfflineSession, installNodeOfflineGuard } from './offline.mjs';
@@ -15,6 +15,7 @@ import { checkInstalledSetupUI } from './installed-qa.mjs';
 
 installNodeOfflineGuard();
 const root = fileURLToPath(new URL('../', import.meta.url));
+const mac = process.platform === 'darwin';
 const collectorMode = process.argv.includes('--collector') || process.argv.includes('collector');
 const smokeTest = process.argv.includes('--smoke-test');
 const installedQA = process.argv.includes('--verify-installed-setup') && !collectorMode;
@@ -23,10 +24,10 @@ const testDirectory = (smokeTest || installedQA) && process.env.NETKONNECT_QA_DI
 // Distinct singleton locks let UI and companion run as independent processes.
 // Roaming AppData can point at an SMB share. Keep the journal on a fixed local disk.
 const previewId = createHash('sha256').update(root).digest('hex').slice(0,12);
-const localRoot = smokeTest ? join(testDirectory, 'smoke-profile') : app.isPackaged
+const localRoot = smokeTest ? join(testDirectory, 'smoke-profile') : mac && app.isPackaged ? join(app.getPath('appData'), 'netKonnect') : app.isPackaged
   ? join(process.env.LOCALAPPDATA || '', 'netKonnect', ...(installed ? [] : ['preview-' + previewId]))
   : join(root, 'data', 'desktop');
-if (!/^[a-z]:\\/i.test(localRoot)) throw new Error('netKonnect requires a local Windows data directory.');
+if (!mac && !/^[a-z]:\\/i.test(localRoot)) throw new Error('netKonnect requires a local Windows data directory.');
 app.setPath('userData', join(localRoot, collectorMode ? 'companion-profile' : 'desktop-profile'));
 const directory = join(localRoot, 'data');
 let window, tray, collector, exiting = false;
@@ -71,7 +72,7 @@ async function ensureCompanion() {
   }
   throw new Error('The tray companion could not start. Check the Windows notification area.');
 }
-const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const runPowerShell = args => new Promise((resolve, reject) => execFile(powershell, args, { windowsHide:true, timeout:120000 },
   (error, out, err) => error ? reject(new Error(err.trim() || 'Windows did not approve setup. Click Easy Button to retry.')) : resolve(out.trim())));
 let userId;
@@ -87,6 +88,7 @@ async function captureStatus() {
 }
 async function captureInstalled() { return (await captureStatus()).installed; }
 async function liveSettings() {
+  if (mac) return {platform:'darwin', database:join(directory,'history.sqlite'),offline:true,version:app.getVersion()};
   const capture = await captureStatus();
   const data = capture.firewall === null ? await callCompanion(directory,'snapshot').catch(()=>null) : null;
   const startupStatus = readCompanionStartup(app, process.execPath);
@@ -134,7 +136,7 @@ function trayImage() {
 async function start() {
   if (installedQA && (!installed || smokeTest || !process.env.NETKONNECT_QA_DIRECTORY)) throw new Error('Installed verification requires the Program Files app, its real profile, and a QA output directory.');
   await verifyBundle(root);
-  if(app.isPackaged) {
+  if(app.isPackaged && !mac) {
     const drive=localRoot.slice(0,3);
     const command=`if(([IO.DriveInfo]::new('${drive}')).DriveType -ne [IO.DriveType]::Fixed){exit 1}`;
     await new Promise((resolve,reject)=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:10000},error=>error?reject(new Error('netKonnect stores data only on a fixed local disk.')):resolve()));
@@ -150,9 +152,10 @@ async function start() {
   });
   Menu.setApplicationMenu(null);
   if (collectorMode) {
+    if (mac) app.dock.hide();
     const { startCompanion } = await import('./companion.mjs');
     collector = await startCompanion({directory,root,version:app.getVersion(),packaged:app.isPackaged, getFileIcon:(path,options)=>app.getFileIcon(path,options), onQuit:()=>app.quit(), onSmokeStop:smokeTest ? ()=>app.quit() : null});
-    tray = new Tray(trayImage()); tray.setToolTip('netKonnect companion · observing locally');
+    tray = new Tray(mac ? trayImage().resize({width:18,height:18}) : trayImage()); tray.setToolTip('netKonnect companion · observing locally');
     const open = () => launch([]);
     tray.on('double-click',open);
     tray.setContextMenu(Menu.buildFromTemplate([
@@ -182,7 +185,7 @@ async function start() {
     }
     try { name=decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname); } catch { return new Response('Bad path',{status:400}); }
     const path=resolve(root,'public','.'+name), publicRoot=resolve(root,'public');
-    if (!path.startsWith(publicRoot + '\\') || !types[extname(path)]) return new Response('Not found',{status:404});
+    if (!path.startsWith(publicRoot + sep) || !types[extname(path)]) return new Response('Not found',{status:404});
     try { return new Response(await readFile(path),{headers:{'Content-Type':types[extname(path)],'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}}); }
     catch { return new Response('Not found',{status:404}); }
   });
@@ -201,6 +204,7 @@ async function start() {
   handle('nk:setup-status',async()=> {
     const config = await settings();
     const data = await (setupFixture ? setupFixture.readSnapshot() : callCompanion(directory,'snapshot')).catch(()=>null);
+    if (mac) return {...config, complete:!!data?.snapshot?.traffic?.available,checks:[],progress:null};
     const checks = setupChecks(config,data);
     return {...config,checks,complete:checks.every(check=>check.ready),progress:easySetup.getProgress()};
   });
@@ -261,7 +265,7 @@ async function start() {
     await window.webContents.executeJavaScript(`document.querySelector('[data-action="settings"]').click()`);
     await new Promise(resolve=>setTimeout(resolve,700));
     const preferences=await window.webContents.executeJavaScript(`document.querySelectorAll('.drawer [data-companion-action]').length`);
-    if(preferences!==3)throw new Error('Companion preferences did not render.');
+    if(mac ? !(await window.webContents.executeJavaScript("!!document.querySelector('.drawer .local-journal')")) : preferences!==3)throw new Error('Companion preferences did not render.');
     await writeFile(join(testDirectory,'desktop-preferences.png'),(await window.webContents.capturePage()).toPNG());
     await window.webContents.executeJavaScript(`document.querySelector('[data-page="activity"]').click()`);
     await new Promise(resolve=>setTimeout(resolve,2000));

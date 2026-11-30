@@ -110,7 +110,7 @@ function districts(build,stage,key) {
 }
 function cranes(build,stage,key) {
   return '<g class="construction-site">'+Array.from({length:build.cranes},(_,i)=>{
-    const x=.11+i*.80/Math.max(1,build.cranes-1),h=stage<8?110:166+(i%2)*12;
+    const x=.11+i*.80/Math.max(1,build.cranes-1),h=180;
     const art=craneArtwork(craneForSite(stage,i,key),h),{rig}=art;
     return `<g class="site-crane city-activity-anchor" data-render-key="crane-${i}" data-city-x="${x*1000}" data-city-y="0" transform="translate(${x*900} 0)" style="--hoist-delay:-${i*2.3}s;--hoist-duration:${7+i%3*1.5}s;--hoist-rest:${rig.rest};--hoist-lift:${rig.lift}">
       ${art.image}

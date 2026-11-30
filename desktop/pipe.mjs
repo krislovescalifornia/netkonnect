@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { basename } from 'node:path';
 import net from 'node:net';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, writeFile, rename, chmod } from 'node:fs/promises';
@@ -5,7 +7,12 @@ import { join } from 'node:path';
 import {StringDecoder} from 'node:string_decoder';
 
 export const MAX_FRAME = 24 * 1024 * 1024;
-export const pipeName = () => `\\\\.\\pipe\\netkonnect-${randomBytes(16).toString('hex')}`;
+export function isCompanionPipe(path) {
+  if (typeof path !== 'string') return false;
+  if (process.platform === 'darwin') return /^nk-[a-f0-9]{32}$/.test(basename(path)) && path === join(tmpdir(), basename(path));
+  return /^\\\\\.\\pipe\\netkonnect-[a-f0-9]+$/i.test(path);
+}
+export const pipeName = () => process.platform === 'darwin' ? join(tmpdir(), 'nk-' + randomBytes(16).toString('hex')) : `\\\\.\\pipe\\netkonnect-${randomBytes(16).toString('hex')}`;
 const equal = (a, b) => typeof a === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 export async function writeEndpoint(directory, endpoint) {
   const file = join(directory, 'companion.json');
@@ -15,7 +22,7 @@ export async function writeEndpoint(directory, endpoint) {
 }
 export async function readEndpoint(directory) {
   const data = JSON.parse(await readFile(join(directory, 'companion.json'), 'utf8'));
-  if (!/^\\\\\.\\pipe\\netkonnect-[a-f0-9]+$/i.test(data.pipe) || !/^[a-f0-9]{64}$/.test(data.token)) throw new Error('Invalid local companion endpoint.');
+  if (!isCompanionPipe(data.pipe) || !/^[a-f0-9]{64}$/.test(data.token)) throw new Error('Invalid local companion endpoint.');
   return data;
 }
 export function servePipe(endpoint, dispatch) {

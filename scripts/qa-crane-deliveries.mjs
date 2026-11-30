@@ -18,14 +18,15 @@ app.whenReady().then(async()=>{
   const live=['handcart','pickup','semi'].map((type,i)=>`<article>${renderCity({key:type,bytes:CITY_STAGES[5+i*4].at*1.3,busy:true,convoy:`data-route-key="${type}" data-download-rate="100000" data-upload-rate="0" data-download-type="${type}" data-upload-type="semi"`})}</article>`).join('');
   const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/transport.css"><style>body{margin:24px;background:#f4f5eb;color:#294737;font:14px Segoe UI}h1{font-size:24px}.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}article{background:#fffdf6;border:1px solid #bccab3;border-radius:10px;padding:12px}article svg{width:100%;height:180px}.pair{display:flex}.pair>div{width:50%}.pair svg{height:95px}.pair small{font-size:11px}#fleet{grid-template-columns:repeat(4,1fr)}#live article{margin:12px 0}#live svg{height:280px}#live{display:none}</style><h1 id="heading">Ten additional watercolor cranes</h1><section id="cranes" class="grid">${cranes}</section><section id="fleet" class="grid" style="display:none">${fleet}</section><section id="live">${live}</section><script type="module">import {TransportAnimator} from '/map.js';window.qa={animator:new TransportAnimator({clock:()=>0,requestFrame:()=>null,cancelFrame:()=>{}})};window.ready=true;</script>`;
   const assets=createAppServer({getSnapshot:()=>({})});
-  const server=createServer((req,res)=>{if(req.url==='/review'){res.writeHead(200,{'Content-Type':'text/html'});res.end(html);}else assets.emit('request',req,res);});
+  const server=createServer((req,res)=>{if(req.url.split('?')[0]==='/review'){res.writeHead(200,{'Content-Type':'text/html'});res.end(html);}else assets.emit('request',req,res);});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const win=new BrowserWindow({show:false,width:1440,height:1150,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,offscreen:true,backgroundThrottling:false}});
   const run=code=>win.webContents.executeJavaScript(code),errors=[],reports=[];
   win.webContents.on('console-message',e=>{if(e.level==='error'||e.level===3)errors.push(e.message);});
   const capture=async name=>{await wait(150);await writeFile(resolve(out,name+'.png'),(await win.webContents.capturePage()).toPNG());};
   try{
-    await win.loadURL(`http://127.0.0.1:${server.address().port}/review`);
+    // This fixture drives SVG poses manually; the canvas has its own live QA.
+    await win.loadURL(`http://127.0.0.1:${server.address().port}/review?renderer=svg`);
     for(let i=0;i<50&&!await run('window.ready===true');i++)await wait(100);
     await run(`Promise.all([...new Set([...document.querySelectorAll('image')].map(el=>el.getAttribute('href')))].map(async src=>{const i=new Image();i.src=src;await i.decode();}))`);
     await capture('cranes');

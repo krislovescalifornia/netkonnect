@@ -15,6 +15,7 @@ import {EvidenceStore} from '../lib/evidence.mjs';
 import {EnhancedLookup} from '../lib/enhanced-lookup.mjs';
 import { AppIcons, windowsIconReader } from '../lib/app-icons.mjs';
 import { IconWishlist } from '../lib/icon-wishlist.mjs';
+import { MacCollector } from '../lib/mac-collector.mjs';
 import { SnapshotWorker } from '../lib/snapshot-worker.mjs';
 
 export async function startCompanion({ directory, root, version, packaged, onSmokeStop = null, onQuit = null, getFileIcon = null }) {
@@ -29,7 +30,8 @@ export async function startCompanion({ directory, root, version, packaged, onSmo
   lookup.setEnabled(enrichment.enhancedLookup);
   const enriched=(c,now)=>lookup.annotate(evidence.annotate(c,now));
   let snapshot = null, collecting = false, error = null, stopping = false, trafficWorker, traceSocket;
-  const snapshotWorker = new SnapshotWorker(root);
+  const mac = process.platform === 'darwin';
+  const snapshotWorker = mac ? new MacCollector() : new SnapshotWorker(root);
   let instanceId = randomUUID(), traffic = new TrafficStore(), lastSnapshot = Date.now(), retryAt = 0, lastLost = 0, lastBuffersLost = 0;
   const sightings = new Map(), startedAt = Date.now();
   const endpoint = { pipe: pipeName(), token: randomBytes(32).toString('hex'), pid: process.pid };
@@ -76,12 +78,15 @@ export async function startCompanion({ directory, root, version, packaged, onSmo
     });
   });
   traceServer.maxConnections = 4;
+  if (!mac) {
   await new Promise((resolve, reject) => { traceServer.once('error', reject); traceServer.listen(trace.pipe, resolve); });
   await writeFile(join(directory, 'trace-request.json.tmp'), JSON.stringify(trace), { mode: 0o600 });
   await rename(join(directory, 'trace-request.json.tmp'), join(directory, 'trace-request.json'));
 
+  }
+
   function startBasicTrace() {
-    if (stopping || traceSocket || trafficWorker?.exitCode === null) return;
+    if (mac || stopping || traceSocket || trafficWorker?.exitCode === null) return;
     trafficWorker = spawn('powershell.exe', ['-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',join(root,'traffic.ps1'),'-ParentId',String(process.pid)], { windowsHide: true, stdio: ['pipe','pipe','pipe'] });
     trafficWorker.stdin.on('error', () => {});
     createInterface({ input: trafficWorker.stdout }).on('line', ingest);
@@ -93,9 +98,10 @@ export async function startCompanion({ directory, root, version, packaged, onSmo
     if (collecting || stopping) return;
     collecting = true;
     try {
-      const raw = await snapshotWorker.collect();
+      const {trafficBatch, ...raw} = await snapshotWorker.collect();
       if (stopping) return;
       snapshot = evidence.snapshot(enrichSnapshot(raw, snapshot, snapshot?.history || [], sightings));
+      if (trafficBatch) ingest(JSON.stringify(trafficBatch));
       icons.observe(snapshot);wishlist.observe(snapshot,Math.min(8,(Date.now()-lastSnapshot)/1000));
       history.observe(snapshot, Math.min(8, (Date.now() - lastSnapshot) / 1000)); lastSnapshot = Date.now(); error = null;
     } catch (e) { error = e.message; } finally { collecting = false; }
@@ -111,6 +117,7 @@ export async function startCompanion({ directory, root, version, packaged, onSmo
   };
   let preferenceUpdate=Promise.resolve();
   function setEnrichment(params) {
+    if (mac) throw new Error('Optional destination lookup is unavailable on macOS.');
     if(typeof params?.enabled!=='boolean'||!['browser','chrome','edge','enhancedLookup'].includes(params.feature))throw new Error('Invalid enrichment preference.');
     const update=preferenceUpdate.then(async()=>{
     if(params.feature!=='enhancedLookup') {
@@ -139,7 +146,7 @@ export async function startCompanion({ directory, root, version, packaged, onSmo
     if (method === 'quit' && onQuit) { setTimeout(onQuit,100); return { stopping:true }; }
     if (method === 'smoke-stop' && onSmokeStop) { setTimeout(onSmokeStop,100); return { stopping:true }; }
     if (method === 'snapshot') return getSnapshot();
-    if (method === 'enrichment-settings') return {...enrichment};
+    if (method === 'enrichment-settings') return {...enrichment, available:!mac};
     if (method === 'set-enrichment') return setEnrichment(params);
     if (method === 'enhanced-lookup') return lookup.lookup(params?.address);
     if (method === 'browser-evidence') return evidence.browserBatch(params);
@@ -156,7 +163,7 @@ export async function startCompanion({ directory, root, version, packaged, onSmo
   await new Promise((resolve, reject) => { ipc.server.once('error', reject); ipc.server.listen(endpoint.pipe, resolve); });
   await writeEndpoint(directory, endpoint);
   collect(); startBasicTrace();
-  const collectTimer = setInterval(collect, 8000), saveTimer = setInterval(() => Promise.all([history.flush(),wishlist.flush(),icons.flush()]), 15000);
+  const collectTimer = setInterval(collect, mac ? 2000 : 8000), saveTimer = setInterval(() => Promise.all([history.flush(),wishlist.flush(),icons.flush()]), 15000);
   // Retry failed basic capture periodically; an installed elevated task connects independently.
   const retryTimer = setInterval(() => { if (!traceSocket && trafficWorker?.exitCode !== null && Date.now() >= retryAt) startBasicTrace(); }, 15000);
   return {
@@ -171,7 +178,7 @@ export async function startCompanion({ directory, root, version, packaged, onSmo
       if (trafficWorker?.exitCode === null) ended.push(new Promise(resolve => { trafficWorker.once('exit', resolve); trafficWorker.stdin.end('stop\n'); }));
       if (traceSocket) { const socket = traceSocket; ended.push(new Promise(resolve => { socket.once('close', resolve); socket.write('stop\n'); })); }
       await Promise.race([Promise.all(ended), new Promise(resolve => setTimeout(resolve, 8000).unref())]);
-      traceSocket?.destroy(); traceServer.close();
+      traceSocket?.destroy(); if (!mac) traceServer.close();
       await history.close();
       await wishlist.flush();await icons.close();
     }

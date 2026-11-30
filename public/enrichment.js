@@ -33,6 +33,7 @@ export function evidenceDetails(c,{esc},snapshot) {
 }
 
 export function enrichmentPreferences(settings,esc) {
+  if (settings?.available === false) return '';
   const feature=(key,label,copy)=>`<div class="preference-row"><div><strong>${label}</strong><p>${copy}</p></div><button class="switch ${settings[key]?'on':''}" data-enrichment-feature="${key}" data-enabled="${!settings[key]}" role="switch" aria-checked="${!!settings[key]}" aria-label="${label}"><span></span></button></div>`;
   return `<h3>Destination identification</h3>${feature('browser','Firefox integration','Register the local browser bridge. Install the Service Insight add-on in Firefox to provide request hostnames, server IPs, page hostname context and TLS metadata. Private windows are excluded. No page content, full URLs, headers or browsing history are collected.')}
     <button class="button" data-export-firefox>Save Firefox add-on</button><p class="drawer-copy">This development add-on is unsigned. Load it temporarily through Firefox’s about:debugging → This Firefox → Load Temporary Add-on. A signed add-on is required for normal persistent customer installation.</p>

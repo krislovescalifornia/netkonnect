@@ -1,12 +1,20 @@
 # netKonnect
 
-A local Windows desktop network observatory with an independent tray companion. Applications connect to service terminals, with separate incoming and outgoing convoys. The dashboard can close while collection and local history continue.
+A local network observatory for Windows and Apple Silicon Macs. Applications connect to service terminals, with separate incoming and outgoing convoys. The dashboard can close while the companion continues collecting traffic and saving local history.
 
 Brand colors are white (`#ffffff`) and neon green (`#b6ff00`). The app, tray, and sidebar share one N mark. Run `npm run brand:icons` after changing `scripts/brand.mjs`; packaging regenerates the assets automatically.
 
-## Run
+## Run on an Apple Silicon Mac
 
-Launch the built **netKonnect-Setup-1.18.0.exe** installer. Installation uses its Windows Administrator approval to set up the background companion, privileged capture helper, sign-in startup and outbound app protection together. There are no customer scripts, terminals, dependency downloads or separate setup switches.
+Open `netKonnect-mac-arm64.dmg`, drag `netKonnect.app` to Applications, and open it. The companion starts when you open the app. Its menu bar icon lets you reopen the dashboard or quit collection. The local journal lives in `~/Library/Application Support/netKonnect/data/history.sqlite`.
+
+The Mac collector samples numeric TCP and UDP sockets with `nettop` and interface totals with `netstat`. City growth uses received bytes observed between consecutive samples on internet connections. Short-lived connections can fall between samples. The Windows sign-in setup and optional browser enrichment are Windows-only features.
+
+To reproduce the local build, run `npm ci` and `npm run dist:mac` using arm64 Node 22.13 or newer on a Mac with a logged-in desktop session. The build script verifies the arm64 executable and ad-hoc signature and runs the packaged desktop smoke test before creating and verifying the disk image. This build has no Apple notarization ticket.
+
+## Run on Windows
+
+Launch the built **netKonnect-Setup-1.19.0.exe** installer. Installation uses its Windows Administrator approval to set up the background companion, privileged capture helper, sign-in startup and outbound app protection together. There are no customer scripts, terminals, dependency downloads or separate setup switches.
 
 The dashboard's large **Easy Button · Set up everything** performs the same setup if installation could not finish, and repairs or checks it later. A six-stage progress trail follows the real work: companion, checkup, helper, sign-in, live data and local journal. The tiny network crew explains each step, shows elapsed time and calls out Windows approval or live-data waits. Ready/Pending checks update during setup, including in Preferences or with dashboard updates paused. Progress reaches 100% only after fresh observations, measured TCP/UDP capture and a successful local history checkpoint. Windows may ask for Administrator approval to install or repair privileged components. A healthy recheck does not need another approval. Completed steps survive canceled approval; click the same button to retry. Reduced-motion preferences disable the trail and mascot animations.
 
