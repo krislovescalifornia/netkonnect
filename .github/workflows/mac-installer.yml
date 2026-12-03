@@ -1,0 +1,21 @@
+name: Build Apple Silicon installer
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-installer
+          path: dist/mac-*/netKonnect-mac-arm64.dmg
+          if-no-files-found: error
+          compression-level: 0
