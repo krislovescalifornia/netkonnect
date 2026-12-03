@@ -2,6 +2,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 // Deliberately narrow bridge. No generic IPC, file, shell, or network access.
 contextBridge.exposeInMainWorld('netKonnect', Object.freeze({
   platform: process.platform,
+  onWindowVisibility: callback => {
+    if (typeof callback !== 'function') throw new TypeError('A visibility callback is required.');
+    const listener = (_event, visible) => callback(visible);
+    ipcRenderer.on('nk:window-visible', listener);
+    return () => ipcRenderer.removeListener('nk:window-visible', listener);
+  },
   snapshot: () => ipcRenderer.invoke('nk:snapshot'),
   snapshotText: () => ipcRenderer.invoke('nk:snapshot-text'),
   analytics: options => ipcRenderer.invoke('nk:analytics', options),

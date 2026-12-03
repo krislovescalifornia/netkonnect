@@ -2,11 +2,12 @@
 // CPU is reported in core-seconds, not Task Manager's machine-wide percentage.
 import {app,BrowserWindow,protocol,ipcMain} from 'electron';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
-import {resolve,extname} from 'node:path';
+import {resolve,extname,sep} from 'node:path';
 import {execFileSync,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import assert from 'node:assert/strict';
 import {demoSnapshot} from '../public/demo.js';
+import {watchMacWindowVisibility} from '../desktop/mac-window-visibility.mjs';
 const software=process.argv.includes('--software');
 app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 const label=process.argv.find(a=>a.startsWith('--label='))?.slice(8)||'current';
@@ -54,7 +55,7 @@ app.whenReady().then(async()=>{
     if(url.hostname!=='fixture')return new Response('Denied',{status:403});
     if(url.pathname==='/api/snapshot')return Response.json(await snapshot());
     const path=resolve('public','.'+(url.pathname==='/'?'/index.html':url.pathname));
-    if(!path.startsWith(resolve('public')+'\\'))return new Response('Denied',{status:403});
+    if(!path.startsWith(resolve('public')+sep))return new Response('Denied',{status:403});
     const type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'}[extname(path)];
     try{return new Response(originals.get(url.pathname.slice(1))||await readFile(path),{headers:{'Content-Type':type||'application/octet-stream'}});}catch{return new Response('Missing',{status:404});}
   });
@@ -67,7 +68,9 @@ app.whenReady().then(async()=>{
     });
     ipcMain.handle('nk:setup-status',()=>({complete:true,checks:[],version:'audit',startupAvailable:true}));
   }
-  const window=new BrowserWindow({show:true,width:1440,height:1100,webPreferences:{...(desktopIPC?{preload:resolve('desktop/preload.cjs')}:{}),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
+  const visibilityTest=process.argv.includes('--window-visibility');
+  const window=new BrowserWindow({show:true,width:1440,height:1100,webPreferences:{...(desktopIPC?{preload:resolve('desktop/preload.cjs')}:{}),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:visibilityTest}});
+  if(process.platform==='darwin'&&desktopIPC)watchMacWindowVisibility(window);
   const run=code=>window.webContents.executeJavaScript(code);
   const errors=[];window.webContents.on('console-message',event=>{if(event.level==='error'||event.level===3)errors.push(event.message);});
   const cdp=window.webContents.debugger;
@@ -76,6 +79,12 @@ app.whenReady().then(async()=>{
     await window.loadURL('perf://fixture/'+(process.argv.includes('--svg')?'?renderer=svg':''));
     window.focus();
     console.log('PERFORMANCE_LOADED');
+    if(visibilityTest){
+      assert.ok(process.platform==='darwin'&&desktopIPC,'Window visibility QA requires Mac desktop IPC');
+      const {checkMacVisibility}=await import('./check-mac-visibility.mjs');
+      await checkMacVisibility(window,run,resolve(output,label+'.json'));
+      assert.deepEqual(errors,[]);return;
+    }
     cdp.attach('1.3');await cdp.sendCommand('Performance.enable');
     await wait(3500);
     let layerTree=[];

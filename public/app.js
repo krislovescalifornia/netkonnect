@@ -13,6 +13,8 @@ import {updateMarkup} from './render.js';
 import {illustratedSpot} from './illustration-art.js';
 const analyticsView = new AnalyticsView();
 const transportAnimator = new TransportAnimator();
+let nativeWindowVisible=true;
+const dashboardHidden=()=>document.hidden||!nativeWindowVisible;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const trafficSource = () => state.mode+'|'+(state.service?.instanceId || '')+'|'+(state.snapshot?.traffic?.usageStartedAt || '');
 const $ = s => document.querySelector(s);
@@ -75,6 +77,7 @@ function adaptersPage(){
     <div class="adapter-errors">${Number.isFinite(a.receivedErrors)&&Number.isFinite(a.sentErrors)?counter(a.receivedErrors+a.sentErrors):'Unavailable'} packet errors reported by adapter</div></section>`).join('')||'<section class="panel empty-cell">Waiting for adapter information from the local collector.</section>'}</div><div class="plain-note">${icon('info',16)} Adapter byte counters are Windows’ cumulative counters, usually since the adapter last restarted. Hidden and virtual adapters can report overlapping traffic. They are separate from measured application usage.</div>`;
 }
 function renderContent(){
+  if(dashboardHidden())return;
   setAppIcons(state.mode==='live'?state.snapshot?.appIcons:{});
   const fn={overview,connections:connectionsPage,activity:activityPage,secrets:secretsPage,adapters:adaptersPage}[state.page];
   const source=trafficSource(), main=$('#main');
@@ -100,14 +103,14 @@ function exportCSV(){ const rows=[['Application','PID','Protocol','Local address
 let liveSnapshot=null;
 let polling=false;
 async function poll(){
-  if(state.restarting||polling||document.hidden)return;
+  if(state.restarting||polling||dashboardHidden())return;
   polling=true;
   try {
   // OS setup checks may launch PowerShell. They must not delay fresh traffic.
   void refreshSetupStatus();
   try { const response=await localRequest('/api/snapshot');if(!response.ok)throw new Error(`Local collector returned ${response.status}.`);const data=await response.json();state.service=data.service;liveSnapshot=data.snapshot;state.error=data.error||data.service?.storageError;state.collecting=data.collecting;if(!state.paused)state.snapshot=liveSnapshot;setAppIcons(state.mode==='live'?state.snapshot?.appIcons:{});const wishlist=$('#icon-wishlist');if(wishlist)updateMarkup(wishlist,watercolorWishlist(liveSnapshot?.iconWishlist)); }
   catch(error){ if(state.mode==='live')state.error=window.netKonnect?'Can’t reach the tray companion. Relaunch netKonnect to reconnect.':'Can’t reach the local collector. Start the app server to reconnect.'; }
-  if(document.hidden)return;
+  if(dashboardHidden())return;
   refreshNetworkControls();
   if(!state.paused)state.trafficView.update(state.snapshot, trafficSource());
   if(state.page==='activity'){
@@ -232,9 +235,16 @@ document.addEventListener('input',e=>{if(e.target.closest('#analytics-form'))ana
 document.addEventListener('change',e=>{if(e.target.closest('#analytics-form'))analyticsView.editing=true;});
 document.addEventListener('toggle',e=>{if(e.target.matches('.analytics-filters'))analyticsView.filtersOpen=e.target.open;},true);
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='global-search'&&state.page==='activity'){e.preventDefault();$('#analytics-form').requestSubmit();}});
-document.addEventListener('visibilitychange',()=>{
-  document.body.classList.toggle('visual-suspended',document.hidden);
-  if(document.hidden)transportAnimator.mount($('#main'),{source:trafficSource(),active:false});
-  else {renderContent();void poll();}
+function updateVisibility(){
+  const hidden=dashboardHidden();
+  if(transportAnimator.suspended===hidden)return;
+  transportAnimator.setSuspended(hidden);
+  document.body.classList.toggle('visual-suspended',hidden);
+  if(!hidden){renderContent();void poll();}
+}
+document.addEventListener('visibilitychange',updateVisibility);
+window.netKonnect?.onWindowVisibility?.(visible=>{
+  nativeWindowVisible=visible;
+  updateVisibility();
 });
-shell();poll();setInterval(poll,2000);
+shell();updateVisibility();poll();setInterval(poll,2000);

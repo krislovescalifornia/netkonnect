@@ -70,6 +70,7 @@ export class TransportAnimator {
     this.deliveryTimes = new WeakMap();
     this.skyScenes = new WeakMap();
     this.canvases=new Map();
+    this.suspended=false;
     this.useCanvas=typeof document!=='undefined'&&new URLSearchParams(globalThis.location?.search).get('renderer')!=='svg';
     this.wallClock=wallClock;this.worldTimer=null;
     this.lastTime = this.clock(); this.active = false; this.frame = null;
@@ -126,7 +127,20 @@ export class TransportAnimator {
     this.queue.advance(this.active ? Math.min(50,now-this.lastTime) : 0, this.active);
     this.lastTime = now;
   }
+  setSuspended(suspended) {
+    if(this.suspended===suspended)return;
+    this.suspended=suspended;
+    if(suspended){
+      this.tick();
+      this.active=false;
+      if(this.frame!==null)this.cancelFrame(this.frame);
+      this.frame=null;
+      clearInterval(this.worldTimer);
+      this.worldTimer=null;
+    }else this.lastTime=this.clock();
+  }
   mount(root,{source,active}) {
+    if(this.suspended)return;
     this.tick();
     if (source !== this.source) {
       for(const painter of this.canvases.values())painter.destroy();this.canvases.clear();
@@ -176,6 +190,7 @@ export class TransportAnimator {
     });
   }
   draw() {
+    if(this.suspended)return;
     for (const [key,svg] of this.svgs) {
       if(svg.hasAttribute('data-offscreen'))continue;
       let scene=this.sceneNodes.get(svg);

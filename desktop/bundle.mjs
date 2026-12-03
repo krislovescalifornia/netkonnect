@@ -5,6 +5,7 @@ import {WORLD_ASSETS} from '../public/world.js';
 import {ILLUSTRATION_ASSETS} from '../public/illustration-art.js';
 
 export const requiredAssets = [
+  'desktop/mac-window-visibility.mjs',
   'package.json', 'collector.ps1', 'traffic.ps1', 'lib/TrafficTrace.cs', 'lib/snapshot-worker.mjs',
   'lib/sqlite-history.mjs', 'lib/app-icons.mjs', 'lib/icon-wishlist.mjs', 'lib/WindowsIcons.cs', 'desktop/windows-icons.ps1', 'desktop/main.mjs', 'desktop/preload.cjs', 'desktop/companion-identity.mjs', 'desktop/startup.mjs', 'desktop/installed-qa.mjs',
   'desktop/manage-capture.ps1', 'desktop/trace-host.ps1', 'desktop/trace-session.ps1',

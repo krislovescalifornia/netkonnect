@@ -72,6 +72,7 @@ export class CityCanvas {
           n.style.opacity=value===null?1:Number(value);
           if(n.has('material-transfer')||n.has('transfer-carrier')||n.has('transfer-installer'))n.style.visibility=Number(value)===0?'hidden':'visible';
         }
+        else if(change.attributeName==='transform')n.matrix=matrix(n.style.transform||value);
         else if(!change.attributeName.startsWith('data-'))this.geometry(n);
       }
     }
@@ -98,7 +99,18 @@ export class CityCanvas {
     n.animatedOpacity=n.has('worksite-dust')||n.has('worksite-sparks');
     n.vars=Object.fromEntries(['walk-duration','walk-delay','walk-distance','stride-delay','pose-delay','machine-duration','machine-delay','yard-span','hoist-duration','hoist-delay','hoist-rest','hoist-lift','nature-delay','cloud-delay','cloud-duration','work-delay'].map(k=>[k,prop(k)]));
     n.work=!!n.el.closest('.construction-yard,.city-helpers,.crew-carrier,.crew-receiver,.crane-rig,.transfer-installer,.transfer-carrier');
-    n.cacheable=['city-buildings','world-infrastructure','world-backdrop','terminal-art','world-air-terminal'].some(n.has);
+    n.cacheable=['city-buildings','world-infrastructure','world-backdrop','terminal-art','world-air-terminal','world-night-lights','world-sun'].some(n.has);
+    n.cachePadding=n.has('terminal-art')||n.has('world-air-terminal')?1:null;
+    if(n.has('world-sun')){
+      // The daylight and sunset styles use a single drop-shadow. Leave room
+      // for the offset and four blur radii when rasterizing its glow.
+      const lengths=s.filter.match(/-?[\d.]+px/g)?.map(parseFloat);
+      if(s.filter==='none')n.cachePadding=1;
+      else if(s.filter.startsWith('drop-shadow(')&&lengths?.length===3){
+        const [dx,dy,blur]=lengths;
+        n.cachePadding=1+Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))+4*blur);
+      }
+    }
     n.gardener=!!n.el.closest('.living-gardener');n.tram=!!n.el.closest('.living-transit');
     n.terminal=n.has('terminal-worker')?n.el.closest('.freight-terminal'):null;
     n.clipNode=n.style.clip.includes('#')?this.svg.querySelector('[id="'+n.style.clip.split('#')[1].split('"')[0].split(')')[0]+'"]'):null;
@@ -106,6 +118,12 @@ export class CityCanvas {
   geometry(n) {
     const a=n.attrs;n.x=Number(a.x)||0;n.y=Number(a.y)||0;n.w=Number(a.width)||0;n.h=Number(a.height)||0;
     n.matrix=matrix(n.style.transform||a.transform);n.view=numbers(a.viewBox);
+    if(n.tag==='svg'&&n.view.length===4){
+      const [left,top,width,height]=n.view;
+      let sx=n.w/width,sy=n.h/height;
+      if(a.preserveAspectRatio!=='none')sx=sy=Math.min(sx,sy);
+      n.viewport={sx,sy,x:n.x+(n.w-width*sx)/2-left*sx,y:n.y+(n.h-height*sy)/2-top*sy};
+    }else n.viewport=null;
     if(n.tag==='image'&&n.url!==a.href){n.url=a.href;n.image=asset(a.href,()=>{this.imageVersion++;if(this.svg.isConnected&&!this.pendingImagePaint){this.pendingImagePaint=requestAnimationFrame(()=>{this.pendingImagePaint=null;this.invalidate();});}});}
     const p=new Path2D();
     if(n.tag==='path'){try{n.path=new Path2D(a.d||'');}catch{n.path=p;}return;}
@@ -143,11 +161,47 @@ export class CityCanvas {
     const s=n.style;
     if(['defs','title','desc','clipPath','foreignObject'].includes(n.tag)||s.visibility==='hidden'||(s.opacity===0&&!n.animatedOpacity))return;
     if(n.cacheable&&!uncached){
-      const matrix=ctx.getTransform(),key=[...matrix.toFloat64Array(),ctx.globalAlpha,this.canvas.width,this.canvas.height,this.imageVersion].join(',');
-      if(n.cache?.key!==key){const bitmap=new OffscreenCanvas(this.canvas.width,this.canvas.height),paint=bitmap.getContext('2d');paint.setTransform(matrix);paint.globalAlpha=ctx.globalAlpha;this.drawNode(n,paint,time,true);n.cache={key,bitmap};}
-      ctx.save();ctx.resetTransform();ctx.globalAlpha=1;ctx.drawImage(n.cache.bitmap,0,0);ctx.restore();return;
+      const matrix=ctx.getTransform(),cache=n.cache,prior=cache?.matrix;
+      if(!prior||prior.a!==matrix.a||prior.b!==matrix.b||prior.c!==matrix.c||prior.d!==matrix.d||
+          prior.e!==matrix.e||prior.f!==matrix.f||cache.alpha!==ctx.globalAlpha||
+          cache.width!==this.canvas.width||cache.height!==this.canvas.height||cache.imageVersion!==this.imageVersion){
+        let x=0,y=0,right=this.canvas.width,bottom=this.canvas.height;
+        const sprite=n.children[0];
+        // Bound single-sprite caches in device pixels, including the sun's
+        // clock-controlled position. Other group shapes use the full raster.
+        if(n.cachePadding!==null&&n.children.length===1&&['svg','image'].includes(sprite.tag)&&!sprite.matrix){
+          const m=n.matrix?matrix.multiply(n.matrix):matrix,pad=n.cachePadding;
+          if(m.b===0&&m.c===0&&m.a>0&&m.d>0){
+            x=Math.max(0,Math.floor(m.e+m.a*sprite.x)-pad);
+            y=Math.max(0,Math.floor(m.f+m.d*sprite.y)-pad);
+            right=Math.min(right,Math.ceil(m.e+m.a*(sprite.x+sprite.w))+pad);
+            bottom=Math.min(bottom,Math.ceil(m.f+m.d*(sprite.y+sprite.h))+pad);
+          }
+        }
+        let bitmap=null;
+        if(right>x&&bottom>y){
+          bitmap=new OffscreenCanvas(right-x,bottom-y);
+          const paint=bitmap.getContext('2d');
+          paint.setTransform(matrix.a,matrix.b,matrix.c,matrix.d,matrix.e-x,matrix.f-y);
+          paint.globalAlpha=ctx.globalAlpha;
+          this.drawNode(n,paint,time,true);
+        }
+        n.cache={bitmap,x,y,matrix,alpha:ctx.globalAlpha,width:this.canvas.width,height:this.canvas.height,imageVersion:this.imageVersion};
+      }
+      if(n.cache.bitmap){
+        ctx.save();ctx.resetTransform();ctx.globalAlpha=1;ctx.drawImage(n.cache.bitmap,n.cache.x,n.cache.y);ctx.restore();
+      }
+      return;
     }
-    ctx.save();ctx.globalAlpha*=n.animatedOpacity?1:s.opacity;
+    // Plain groups and atlas images do not change any canvas state. Their
+    // parent already supplies the effective transform, opacity and filter.
+    const plain=s.opacity===1&&!n.motion&&!n.matrix&&!n.clipNode&&s.filter==='none';
+    if(plain&&n.tag==='image'){this.drawImage(n,ctx,time);return;}
+    if(plain&&n.tag==='g'&&!n.has('construction-site')&&!n.has('foundation-bricks')){
+      for(const child of n.children)this.drawNode(child,ctx,time);
+      return;
+    }
+    ctx.save();if(!n.animatedOpacity&&s.opacity!==1)ctx.globalAlpha*=s.opacity;
     if(n.has('construction-site')&&!this.working)ctx.globalAlpha*=.65;
     if(n.matrix){const {a,b,c,d,e,f}=n.matrix;ctx.transform(a,b,c,d,e,f);}this.animate(n,ctx,time);
     if(s.filter&&s.filter!=='none')ctx.filter=s.filter;
@@ -157,10 +211,25 @@ export class CityCanvas {
       if(image){ctx.beginPath();ctx.rect(image.x,image.y,image.w*(1-inset/100),image.h);ctx.clip();}
     }
     if(n.tag==='svg'&&n!==this.root){
-      ctx.translate(n.x,n.y);ctx.beginPath();ctx.rect(0,0,n.w,n.h);ctx.clip();
-      if(n.view.length===4){const [x,y,w,h]=n.view;let sx=n.w/w,sy=n.h/h;if(n.attrs.preserveAspectRatio!=='none'){const scale=Math.min(sx,sy);ctx.translate((n.w-w*scale)/2,(n.h-h*scale)/2);sx=sy=scale;}ctx.scale(sx,sy);ctx.translate(-x,-y);}
+      const v=n.viewport,child=n.children[0];
+      // drawImage already crops a single untransformed atlas image to its
+      // viewBox. Keep a real clip for groups, transformed art and filter halos.
+      if(!v||n.children.length!==1||child.tag!=='image'||child.matrix||child.motion||
+          child.style.filter!=='none'||ctx.filter!=='none'){
+        ctx.beginPath();ctx.rect(n.x,n.y,n.w,n.h);ctx.clip();
+      }
+      if(v)ctx.transform(v.sx,0,0,v.sy,v.x,v.y);else ctx.translate(n.x,n.y);
     }
-    if(n.tag==='image'&&n.image?.complete&&n.image.naturalWidth&&n.w&&n.h){
+    if(n.tag==='image')this.drawImage(n,ctx,time);
+    else if(['path','rect','ellipse','circle','line','polygon','polyline'].includes(n.tag)){
+      if(s.fill!=='none'){ctx.fillStyle=s.fill;ctx.fill(n.path);}
+      if(s.stroke!=='none'&&s.strokeWidth){ctx.strokeStyle=s.stroke;ctx.lineWidth=s.strokeWidth;ctx.stroke(n.path);}
+    }
+    for(const child of n.children)this.drawNode(child,ctx,time);
+    ctx.restore();
+  }
+  drawImage(n,ctx,time){
+    if(n.image?.complete&&n.image.naturalWidth&&n.w&&n.h){
       let x=n.x;
       if(n.has('resident-stride'))x-=Math.floor(phase(time,.8,n.vars['stride-delay'])*4)*384;
       if(n.has('living-pose'))x-=Math.floor(phase(n.work?this.workTime:time,n.gardener?2:n.tram?1.8:1.2,n.vars['pose-delay'])*4)*384;
@@ -169,12 +238,7 @@ export class CityCanvas {
       const parent=n.parent,box=parent?.tag==='svg'?parent.view:null;
       if(box?.length===4){const [bx,by,bw,bh]=box,left=Math.max(x,bx),top=Math.max(n.y,by),right=Math.min(x+n.w,bx+bw),bottom=Math.min(n.y+n.h,by+bh);if(right>left&&bottom>top)ctx.drawImage(image,(left-x)*ratioX,(top-n.y)*ratioY,(right-left)*ratioX,(bottom-top)*ratioY,left,top,right-left,bottom-top);}
       else ctx.drawImage(image,x,n.y,n.w,n.h);
-    } else if(['path','rect','ellipse','circle','line','polygon','polyline'].includes(n.tag)){
-      if(s.fill!=='none'){ctx.fillStyle=s.fill;ctx.fill(n.path);}
-      if(s.stroke!=='none'&&s.strokeWidth){ctx.strokeStyle=s.stroke;ctx.lineWidth=s.strokeWidth;ctx.stroke(n.path);}
     }
-    for(const child of n.children)this.drawNode(child,ctx,time);
-    ctx.restore();
   }
   paint(now,size,working) {
     this.changes(this.observer.takeRecords());

@@ -12,6 +12,7 @@ import { setupSmokeFixture, checkSetupUI } from './setup-smoke.mjs';
 import { assertCompanionIdentity } from './companion-identity.mjs';
 import { readCompanionStartup, setCompanionStartup } from './startup.mjs';
 import { checkInstalledSetupUI } from './installed-qa.mjs';
+import { watchMacWindowVisibility } from './mac-window-visibility.mjs';
 
 installNodeOfflineGuard();
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -234,6 +235,7 @@ async function start() {
   window=new BrowserWindow({ width:1460,height:980,minWidth:900,minHeight:650,backgroundColor:'#ffffff',title:'netKonnect',icon:nativeImage.createFromPath(join(root,'desktop','icon.png')),show:false,
     webPreferences:{preload:join(root,'desktop','preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webviewTag:false,spellcheck:false,devTools:!app.isPackaged} });
   if(process.argv.includes('--smoke-test')) window.webContents.on('console-message',event=> { if(event.level==='error'||event.level===3)console.error('RENDERER '+event.message); });
+  if (mac) watchMacWindowVisibility(window);
   window.once('ready-to-show',()=>window.show());
   await window.loadURL(APP_ORIGIN+'/index.html');
   window.show();
