@@ -17,7 +17,7 @@ const bundle = join(output,'mac-arm64','netKonnect.app');
 run('/usr/bin/codesign',['--force','--deep','--sign','-',bundle]);
 run('/usr/bin/codesign',['--verify','--deep','--strict',bundle]);
 const executable = join(bundle,'Contents','MacOS','netKonnect');
-run('/usr/bin/lipo',['-verify_arch','arm64', executable]);
+run('/usr/bin/lipo',[executable,'-verify_arch','arm64']);
 run(executable,['--smoke-test'],{NETKONNECT_QA_DIRECTORY:join(output,'qa')});
 const imageRoot = join(output,'disk-image');
 mkdirSync(imageRoot);
